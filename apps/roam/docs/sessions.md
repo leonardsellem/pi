@@ -204,9 +204,10 @@ own message and Stop go through `AgentConversation`, as the person):
 
 - `send({ conversation?, text, author, entry?, requestId, whenBusy? })` puts an input in front of the agent (a
   widget's send, a webhook's news): `SessionHarness.submit`, waiting for the harness, the sender block from `author`.
-- `answer({ conversation?, entries? })` reads the final answers among the conversation's newest `entries` entries (1 by
-  default, at most 100; an entry is an input, an assistant message, a tool result or a system entry), oldest first,
-  with whether it works, in one commit: never starting anything.
+- `answer({ conversation?, entries?, from? })` reads the final answers among the conversation's newest `entries` entries
+  (1 by default, at most 100; an entry is an input, an assistant message, a tool result or a system entry), oldest
+  first, with whether it works, in one commit: never starting anything. With `from`, `waiting` counts the inputs from
+  that session's agents still queued in the conversation's inbox (other authors' and placed ones not counted).
 - `stop({ conversation? })` is a person's Stop (`stopConversation`: counted, people's queued messages kept for their
   composers) when a run is under way; `{ stopped: false }` and nothing waited for when none runs. Every Stop waits for
   the harness's parts first (`stop.ts`): Durable's abort resumes the whole harness, and another conversation's work

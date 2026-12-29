@@ -63,8 +63,12 @@ export const Message = str({ min: 1, max: SAID_MAX });
 /** The tool call a send comes from (its Durable task's id): a restart places it once; its request id fits 200. */
 export const CallId = str({ min: 1, max: 150 });
 
-/** What an accepted send was: a message that starts a pair (and gives one reply back) or a reply spending one. */
-export const Sent = obj({ as: oneOf("message", "reply") });
+/**
+ * What an accepted send was: a message that starts a pair (and gives one reply back) or a reply spending one, and how
+ * it reached the target's run: `started` (it was idle), `steered` (taken at the run's next step) or `queued` (waits
+ * for the run under way to end); a request seen again carries none.
+ */
+export const Sent = obj({ as: oneOf("message", "reply"), delivery: opt(oneOf("started", "steered", "queued")) });
 
 /** What an accepted send was (see `Sent`). */
 export type Sent = Static<typeof Sent>;

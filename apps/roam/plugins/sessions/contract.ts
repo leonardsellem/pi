@@ -782,11 +782,12 @@ export type ServerInput = Static<typeof ServerInput>;
  * What `SessionControl.answer` answers: whether the conversation works now, and the final answers (an assistant message
  * that ended its run with words) among the entries it read, oldest first, each with its words, its message's time and
  * the author of the input it followed (the newest input before it, also one older than the entries read; `null`: no
- * input before it).
+ * input before it); with `from`, how many inputs from that session's agents still wait in the conversation's inbox.
  */
 export const ControlAnswer = obj({
 	state: oneOf("working", "idle"),
 	answers: arr(obj({ text: str(), at: EpochMs, author: union([InputAuthor, nul()]) })),
+	waiting: opt(int({ min: 0 })),
 });
 
 /** What `SessionControl.answer` answers (see `ControlAnswer`). */
@@ -806,7 +807,8 @@ export const ANSWER_ENTRIES_MAX = 100;
  * for the server alone, which decided whom it acts for: `send` places an input through the harness's one way to start
  * work (`OpenHarness.submit`: ready, the session's work not ended, the sender block from `author`): a page's send, a
  * webhook's news, another session's agent's message; `answer` reads a conversation's newest final answers among its
- * newest `entries` entries (1 when left out), without a run; `stop` is a person's Stop (counted, people's queued
+ * newest `entries` entries (1 when left out), without a run, and with `from` how many inputs from that session's agents
+ * still wait in the conversation's inbox (`waiting`); `stop` is a person's Stop (counted, people's queued
  * messages kept for their composers) when a run is under way as it looks, which stops whatever runs when it lands;
  * `{ stopped: false }` when none runs. Every call is refused once the session's work ended. A person's own message and
  * Stop go through `AgentConversation` instead, as the person.
@@ -818,7 +820,10 @@ export const SessionControl = sessionsPlugin.remote("control", {
 	admission: obj({}),
 	methods: {
 		send: method(ServerInput),
-		answer: method(obj({ ...ControlTarget, entries: opt(int({ min: 1, max: ANSWER_ENTRIES_MAX })) }), ControlAnswer),
+		answer: method(
+			obj({ ...ControlTarget, entries: opt(int({ min: 1, max: ANSWER_ENTRIES_MAX })), from: opt(SessionId) }),
+			ControlAnswer,
+		),
 		stop: method(obj(ControlTarget), obj({ stopped: bool() })),
 	},
 });

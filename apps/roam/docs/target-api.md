@@ -2179,9 +2179,10 @@ inputDraft({ kind: "person", person: "p1", name: "Anna" }, "check the build", []
   session's worker for the server alone, its `send(ServerInput)` (`{ conversation?, text, author, entry?, requestId,
   whenBusy? }`; the main conversation when left out, `followUp` by default) is `SessionHarness.submit`: it waits for
   ready and writes the sender block from `author`. The same object gives server code a conversation's newest final
-  answers (`answer({ conversation?, entries? })`: among its newest `entries` entries, 1 by default and at most 100,
-  oldest first, with whether it works, read in one commit) and a Stop (`stop({ conversation? })`: a person's Stop when a
-  run is under way, once the harness is ready, counted, people's queued messages kept for their composers; `{ stopped:
+  answers (`answer({ conversation?, entries?, from? })`: among its newest `entries` entries, 1 by default and at most
+  100, oldest first, with whether it works and, given `from`, how many inputs from that session's agents still wait in
+  the conversation's inbox (`waiting`), read in one commit) and a Stop (`stop({ conversation? })`: a person's Stop when
+  a run is under way, once the harness is ready, counted, people's queued messages kept for their composers; `{ stopped:
   false }` and nothing counted when none runs). Every call is refused once the session's work ended. A webhook:
 
   ```ts
@@ -4587,8 +4588,8 @@ removed only at Admin (`make`, Edit and `placeAtLeast: admin`: whoever may share
 
 ```ts
 tools.pi__agent_to_agent__messages__list({ cursor? })                  // whom you may start with, then replies owed
-tools.pi__agent_to_agent__messages__send({ session, message, steer? }) // { as: "message" | "reply" }
-tools.pi__agent_to_agent__messages__answer({ session, entries? })      // { state, answers: [{ text, at, author }] }
+tools.pi__agent_to_agent__messages__send({ session, message, steer? }) // { as: "message" | "reply", delivery? }
+tools.pi__agent_to_agent__messages__answer({ session, entries? })      // { state, answers: [{ text, at, author }], waiting? }
 tools.pi__agent_to_agent__messages__stop({ session })                  // { stopped }
 tools.pi__agent_to_agent__messages__inbox({ session, inbox? })         // the kind's own tool, under `manage`
 ```

@@ -16,7 +16,6 @@ import {
 	isChordError,
 	type PiRoamPrincipal,
 	PluginError,
-	type Reference,
 	type SessionId,
 } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
@@ -51,9 +50,10 @@ export function brokerMethods(broker: Broker) {
 			ctx: Ctx<PiRoamPrincipal>,
 		): Promise<Answers> =>
 			host.root(async (root) => {
-				await decided(broker, callerSession(broker.caller), "answer", session, root);
+				const from = callerSession(broker.caller);
+				await decided(broker, from, "answer", session, root);
 				const control = await root.get(SessionControl, { session });
-				return control.answer(entries === undefined ? {} : { entries }, root);
+				return control.answer(entries === undefined ? { from } : { entries, from }, root);
 			}, ctx),
 		stop: ({ session }: { session: SessionId }, ctx: Ctx<PiRoamPrincipal>): Promise<{ stopped: boolean }> =>
 			host.root(async (root) => {
@@ -74,7 +74,8 @@ export function brokerMethods(broker: Broker) {
 /**
  * `args`' send for `broker`'s caller, in `root` (the server's): a request recorded already answers what it was; else
  * decided, then a message placed and recorded with its grant, or a reply recorded pending with the grant it spends,
- * placed, then recorded placed.
+ * placed, then recorded placed. The target's run state just before placing names the delivery: `started` when idle,
+ * else `steered` with `steer: true` or `queued`.
  */
 async function sent(
 	broker: Broker,
@@ -93,12 +94,15 @@ async function sent(
 		requestId: request,
 		whenBusy: steer === true ? "steer" : "followUp",
 	} as const;
+	const control = await root.get(SessionControl, { session });
+	const state = (await control.answer({}, root)).state;
+	const delivery = state === "idle" ? "started" : steer === true ? "steered" : "queued";
 	if (decision === "start") {
-		await (await root.get(SessionControl, { session })).send(input, root);
+		await control.send(input, root);
 		// Placed: a request seen again places once (its id), and grants once (its record).
 		const as = await store.started({ request, from, to: session }, root);
 		await forgetRemoved([from, session], root);
-		return answered(as, session);
+		return answered(as, session, delivery);
 	}
 	const spent = await store.replied({ request, from, to: session }, root);
 	if (spent.kind === "known") return answered(spent.as, session);
@@ -112,10 +116,8 @@ async function sent(
 			await (await own.get(A2AStore, {})).unreplied({ request, grant: spent.grant }, own);
 			await forgetRemoved([from, session], own);
 		}, BACKGROUND_CONTEXT);
-	let control: Reference<typeof SessionControl>;
 	try {
 		await forgetRemoved([from, session], root);
-		control = await root.get(SessionControl, { session });
 	} catch (error) {
 		await giveBack();
 		throw error;
@@ -128,13 +130,13 @@ async function sent(
 		throw error;
 	}
 	await store.placed({ request }, root);
-	return { as: "reply" };
+	return { as: "reply", delivery };
 }
 
-/** What a send recorded as `as` answers: a pending reply's outcome is unknown, never a success. */
-function answered(as: "message" | "reply" | "pending", session: SessionId): Sent {
+/** What a send recorded as `as` answers: a pending reply's outcome is unknown, never a success; `delivery` when measured. */
+function answered(as: "message" | "reply" | "pending", session: SessionId, delivery?: Sent["delivery"]): Sent {
 	if (as === "pending") throw outcomeUnknown(session, undefined);
-	return { as };
+	return delivery === undefined ? { as } : { as, delivery };
 }
 
 /** The failure of a reply that may or may not have reached session `session` (`error` why, when known). */

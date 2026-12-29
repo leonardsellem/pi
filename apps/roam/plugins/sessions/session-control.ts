@@ -2,7 +2,8 @@
 // to a session for others, for the server alone, which decided whom it acts for. `send` places an input through the
 // harness's one way to start work, so a page's send, a webhook's news or another session's agent's message waits for
 // the harness as a person's message does and carries its author's sender block. `answer` reads a conversation's newest
-// final answers, each with the author of the input it followed, without starting anything; `stop` is a person's Stop
+// final answers, each with the author of the input it followed, without starting anything, and with the asking session
+// `from` how many inputs from that session's agents still wait in the conversation's inbox; `stop` is a person's Stop
 // when a run is under way (`stopConversation`), so the subagents' reports and the people's composers see it as one.
 // Every call is refused once the session's work ended.
 
@@ -30,7 +31,7 @@ import {
 	type InputAuthor,
 	inputAuthor,
 } from "@earendil-works/pi-roam/v1/harness";
-import { type Conversation, LiveDoc } from "@earendil-works/pi-roam/v1/worker";
+import { type Conversation, InboxDoc, LiveDoc } from "@earendil-works/pi-roam/v1/worker";
 import { type OpenHarness, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { SessionControl } from "./contract.ts";
 import { stopConversation, workEnded } from "./stop.ts";
@@ -74,10 +75,11 @@ export function serveSessionControl(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				},
 				// The run and the entries read in one commit: never a state and a transcript that weren't there together.
-				answer: async ({ conversation, entries }, ctx) => {
+				answer: async ({ conversation, entries, from }, ctx) => {
 					const found = await conversationOf(await open(ctx), await keyOf(conversation, ctx), ctx);
 					return found.commit(async (tx) => {
 						const live = await tx.doc(LiveDoc, found.id);
+						const inbox = from === undefined ? undefined : await tx.doc(InboxDoc, found.id);
 						const query = { conversationId: found.id, order: "descending" } as const;
 						const page = await tx.scanEntries(query, entries ?? 1);
 						const answers = withAuthors(page.items);
@@ -89,7 +91,19 @@ export function serveSessionControl(host: FacetHost<PiRoamPrincipal>): void {
 							);
 							for (const answer of answers.unmatched) answer.author = author;
 						}
-						return { state: live.run === undefined ? "idle" : "working", answers: answers.all } as const;
+						const waiting =
+							inbox === undefined
+								? undefined
+								: inbox.items.filter((item) => {
+										if (item.mode === "write") return false;
+										const author = inputAuthor(item.entry);
+										return author?.kind === "agent" && author.session === from;
+									}).length;
+						return {
+							state: live.run === undefined ? "idle" : "working",
+							answers: answers.all,
+							...(waiting === undefined ? {} : { waiting }),
+						} as const;
 					}, ctx);
 				},
 				stop: async ({ conversation }, ctx) => {

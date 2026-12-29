@@ -51,9 +51,9 @@ The tools, behind code mode, are the main agent's only (subagents never get them
 
 ```ts
 await tools.pi__agent_to_agent__messages__list({});                        // { sessions: [{ may, session, name }], next? }
-await tools.pi__agent_to_agent__messages__send({ session, message });      // { as: "message" | "reply" }; steer: true
-                                                                           // goes into the run under way
-await tools.pi__agent_to_agent__messages__answer({ session, entries: 5 }); // { state, answers: [{ text, at, author }] }
+await tools.pi__agent_to_agent__messages__send({ session, message });      // { as: "message" | "reply", delivery? }; steer: true
+                                                                           // goes into the run under way; delivery: started | steered | queued
+await tools.pi__agent_to_agent__messages__answer({ session, entries: 5 }); // { state, answers: [{ text, at, author }], waiting? }
 await tools.pi__agent_to_agent__messages__stop({ session });               // { stopped }
 await tools.pi__agent_to_agent__messages__inbox({ session, inbox? });      // { inbox, set, private }: read, or set
                                                                            // (Admin at that session)

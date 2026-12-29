@@ -76,7 +76,9 @@ export function brokerTools(held: Held) {
 			description:
 				`Sends \`message\` to another session's main agent (${SESSION_FROM}): one way, answers at once, no report. ` +
 				"The message waits for that agent's run to end, or steers the run under way with `steer: true`. Answers " +
-				'`{ as }`: `"message"` (it may send you one reply) or `"reply"` (a send back to a session that wrote to you).',
+				'`{ as, delivery }`: `"message"` (it may send you one reply) or `"reply"` (a send back to a session that wrote ' +
+				'to you); `delivery` is `"started"` (the agent was idle), `"steered"` (taken at the run\'s next step) or ' +
+				'`"queued"` (waits for the run under way to end; `steer: true` reaches it now).',
 			parameters: obj({
 				session: SessionId,
 				message: Message,
@@ -95,8 +97,8 @@ export function brokerTools(held: Held) {
 			name: agentTool(MessagesKind.name, "answer"),
 			description:
 				`Reads another session's main agent's newest final answers (${SESSION_FROM}) among its newest \`entries\` ` +
-				"entries (1 by default): `{ state, answers: [{ text, at, author }] }`, oldest first, each with who sent " +
-				"the input it answered.",
+				"entries (1 by default): `{ state, answers: [{ text, at, author }], waiting }`, oldest first, each with " +
+				"who sent the input it answered; `waiting` is how many inputs from your session's agents still wait there.",
 			parameters: obj({
 				session: SessionId,
 				entries: opt(described(int({ min: 1, max: ANSWER_ENTRIES_MAX }), "How many newest entries to look at.")),
