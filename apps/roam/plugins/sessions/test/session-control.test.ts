@@ -6,7 +6,8 @@
 // entry by default, the final answers among more entries oldest first, whether a run works, neither a turn that called
 // tools nor thinking alone an answer, each answer with the author of the input it followed (also one older than the
 // entries read; none after Durable's own user input or a request's settlement notice), the run and the entries read
-// together (also at a run's last step), a key of no conversation refused. `stop`: an idle conversation left as it is,
+// together (also at a run's last step), with `from` how many inputs from that session's agents still wait in the
+// conversation's inbox, a key of no conversation refused. `stop`: an idle conversation left as it is,
 // nothing counted; a run is stopped as a person's Stop stops it (counted), withdrawing other sessions' agents' queued
 // messages and keeping a plugin's news; on a worker whose parts are not ready yet, no other conversation's work runs
 // before its tools are there; a person's Stop the same (the wait is `stop.ts`'s, shared by every Stop: pinned here
@@ -387,6 +388,31 @@ describe("answer", () => {
 		});
 		gate.resolve();
 		await harness.durable.waitForIdle(context);
+	});
+
+	it("counts the inputs of the given session's agents still waiting, none of another author's and none once placed", async () => {
+		const harness = await world.harness(context);
+		const gate = gatedAnswer("late");
+		const peer: InputAuthor = { kind: "agent", session: ids.session("peer"), name: "Peer" };
+		const other: InputAuthor = { kind: "agent", session: ids.session("other"), name: "Other" };
+		await controlling(async (control, ctx) => {
+			await control.send({ text: "go", author: CI, requestId: "g" }, ctx);
+			await running(harness);
+			await control.send({ text: "one", author: peer, requestId: "p1", whenBusy: "followUp" }, ctx);
+			await control.send({ text: "two", author: peer, requestId: "p2", whenBusy: "steer" }, ctx);
+			await control.send({ text: "three", author: other, requestId: "o1", whenBusy: "followUp" }, ctx);
+			assert.equal(
+				(await control.answer({ from: peer.session }, ctx)).waiting,
+				2,
+				"the peer's two queued inputs, none of the other author's",
+			);
+		});
+		FAUX.setResponses([fauxAssistantMessage("after"), fauxAssistantMessage("after two")]);
+		gate.resolve();
+		await harness.durable.waitForIdle(context);
+		await controlling(async (control, ctx) => {
+			assert.equal((await control.answer({ from: peer.session }, ctx)).waiting, 0, "placed: none waits");
+		});
 	});
 
 	it("refuses a key of no conversation", async () => {

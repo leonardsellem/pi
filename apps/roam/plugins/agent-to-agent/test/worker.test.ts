@@ -1,9 +1,9 @@
 // The agent to agent tools on a session's worker (`worker.ts`, `tools.ts`, `receiver.ts`) as the model calls them, from
 // scripts, on a test server with real workers for the other sessions (their faux model answers "Seen."): `send` places
 // the message in the other session's main conversation by the agents' author (`{ kind: "agent", session, name }`),
-// which its answer names, `{ as: "message" }`; `answer` reads that session's newest answer with the author of the input
+// which its answer names, `{ as: "message", delivery: "started" }`; `answer` reads that session's newest answer with the author of the input
 // it followed; `stop` of an idle session stops nothing; `list` names the sessions of the network; a message from a
-// session the agent can't start with gives one reply, spent once (`{ as: "reply" }`, then refused); each refusal
+// session the agent can't start with gives one reply, spent once (`{ as: "reply", delivery: "started" }`, then refused); each refusal
 // reaches the script in its words (the agent's own session, an inbox of replies only); `inbox` reads a session's inbox,
 // refuses a session's own agents setting it, and is withheld with the kind's other own tools while `manage` is off; the
 // receiver's section is in the main conversation's requests while `send` is callable and goes with its switch; every
@@ -131,7 +131,7 @@ describe("send and answer", () => {
 			await script(
 				`return await tools.pi__agent_to_agent__messages__send({ session: "${target}", message: "Status?" });`,
 			),
-			{ as: "message" },
+			{ as: "message", delivery: "started" },
 		);
 		const answered = await answersOf(target, 10, ({ answers }) => answers.length > 0);
 		const name = await t.host.root(
@@ -178,7 +178,7 @@ describe("replies", () => {
 		);
 		const send = `return await tools.pi__agent_to_agent__messages__send({ session: "${asker}", message: "Confirmed." });`;
 		// The asker's message started a run here; the next script waits for it as a person's would.
-		assert.deepEqual(await script(send), { as: "reply" });
+		assert.deepEqual(await script(send), { as: "reply", delivery: "started" });
 		assert.deepEqual(await script(send), {
 			error: `Error: agent-to-agent: session ${asker} takes only replies: it may be written to once it wrote to you`,
 		});

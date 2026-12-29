@@ -74,15 +74,25 @@ export type Outcome = "placed" | "refused" | "lost" | "unreachable";
 /** A send a stand-in `SessionControl` took: the session it was held for and its input. */
 export type ControlSend = { readonly session: SessionId; readonly input: ServerInput };
 
+/** An `answer` call a stand-in `SessionControl` took: the session it asked and its arguments. */
+export type ControlAsk = { readonly session: SessionId; readonly args: Record<string, unknown> };
+
 /**
  * Stand-ins for every session's `SessionControl`, as the broker holds it through the server's roots: each send
- * recorded, `during` run, then answered as `outcome` says now; an answer and a stop answered at once (nothing ran).
+ * recorded, `during` run, then answered as `outcome` says now; an answer answered at once with the run `state` and
+ * `waiting` count set now, its call recorded in `asks`; a stop answered at once (nothing ran).
  */
 export type Controls = {
 	readonly sends: ControlSend[];
 	outcome: Outcome;
 	/** Runs while a send is under way, before it is answered (a removal racing it). */
 	during: ((session: SessionId) => Promise<void>) | undefined;
+	/** What its `answer` says the session's run is doing now (`idle` at first). */
+	state: "idle" | "working";
+	/** What its `answer` says of the caller's inputs still waiting (none at first). */
+	waiting: number;
+	/** Each `answer` call on a stand-in, in order. */
+	readonly asks: ControlAsk[];
 	readonly standIn: WorkerStandIn;
 };
 
@@ -92,6 +102,9 @@ export function controls(): Controls {
 		sends: [],
 		outcome: "placed",
 		during: undefined,
+		state: "idle",
+		waiting: 0,
+		asks: [],
 		standIn: (contract, session) => {
 			if (contract !== SessionControl.name) return undefined;
 			if (made.outcome === "unreachable") throw new Error("test: the session's worker could not be reached");
@@ -103,7 +116,10 @@ export function controls(): Controls {
 					if (made.outcome === "lost") throw new Error("test: the answer was lost on its way back");
 					return null;
 				},
-				answer: async () => ({ state: "idle", answers: [] }),
+				answer: async (args: Record<string, unknown>) => {
+					made.asks.push({ session, args });
+					return { state: made.state, answers: [], waiting: made.waiting };
+				},
 				stop: async () => ({ stopped: false }),
 				release: () => {},
 			};

@@ -1,10 +1,12 @@
 // The broker's accepted sends (`broker.ts`) on a real World, every session's `SessionControl` a stand-in recording each
 // send and answering it as the case says (placed, refused, its answer lost): a message's input (its request id
-// `a2a:<S>:<task>`, the agents' author, `followUp` by default and `steer` when asked); its grant written only once the
-// message was placed; a reply spending the pair's oldest grant and granting nothing back; a refused reply's grant back
-// (and one failing before it was sent), a lost reply's spent and its outcome unknown, also when seen again; a reply
-// seen again while it is placed reporting no success; a request seen again answering what it was, granting and spending
-// nothing again; and a session removed while a send was under way leaving no row behind.
+// `a2a:<S>:<task>`, the agents' author, `followUp` by default and `steer` when asked); the delivery it reports
+// (`started` to an idle session, `steered` or `queued` to a working one, none on a replay); its grant written only once
+// the message was placed; a reply spending the pair's oldest grant and granting nothing back, reporting its delivery
+// the same way; a refused reply's grant back (and one failing before it was sent), a lost reply's spent and its outcome
+// unknown, also when seen again; a reply seen again while it is placed reporting no success; a request seen again
+// answering what it was, granting and spending nothing again; `answer` asking the session how many of the caller's
+// inputs still wait; and a session removed while a send was under way leaving no row behind.
 // One server for the file: each case's sessions and places are its own; the stand-ins' outcome is set per case.
 
 import assert from "node:assert/strict";
@@ -28,6 +30,9 @@ beforeEach(() => {
 	control.outcome = "placed";
 	control.during = undefined;
 	control.sends.length = 0;
+	control.state = "idle";
+	control.waiting = 0;
+	control.asks.length = 0;
 });
 
 /** A place of its own with an override (its network) and sessions `names` in it, Private where named so. */
@@ -58,8 +63,8 @@ describe("a message", () => {
 			async (ctx) => (await ctx.get(Workspace, { workspace: s })).info.value.name,
 			context,
 		);
-		assert.deepEqual(await send(s, thing, t, "41"), { as: "message" });
-		assert.deepEqual(await send(s, thing, t, "42", true), { as: "message" });
+		assert.deepEqual(await send(s, thing, t, "41"), { as: "message", delivery: "started" });
+		assert.deepEqual(await send(s, thing, t, "42", true), { as: "message", delivery: "started" });
 		assert.deepEqual(
 			control.sends.map(({ session, input }) => [session, input.requestId, input.author, input.whenBusy]),
 			[
@@ -67,6 +72,28 @@ describe("a message", () => {
 				[t, `a2a:${s}:42`, { kind: "agent", session: s, name }, "steer"],
 			],
 		);
+	});
+
+	it("a message reports started to an idle session, steered or queued to a working one", async () => {
+		const { thing, sessions } = await network("Delivery", "S", "T");
+		const [s, t] = sessions as [SessionId, SessionId];
+		assert.deepEqual(await send(s, thing, t, "idle"), { as: "message", delivery: "started" });
+		control.state = "working";
+		assert.deepEqual(await send(s, thing, t, "steer", true), { as: "message", delivery: "steered" });
+		assert.deepEqual(await send(s, thing, t, "queue"), { as: "message", delivery: "queued" });
+		assert.deepEqual(
+			control.sends.map(({ input }) => input.whenBusy),
+			["followUp", "steer", "followUp"],
+			"the default stays followUp",
+		);
+	});
+
+	it("a request seen again reports what it was and no delivery", async () => {
+		const { thing, sessions } = await network("ReplayDelivery", "S", "T");
+		const [s, t] = sessions as [SessionId, SessionId];
+		assert.deepEqual(await send(s, thing, t, "7"), { as: "message", delivery: "started" });
+		assert.deepEqual(await send(s, thing, t, "7"), { as: "message" });
+		assert.equal(control.sends.length, 1, "known: not sent again");
 	});
 
 	it("grants a reply only once it was placed: refused or lost, nothing is granted", async () => {
@@ -107,13 +134,27 @@ describe("a reply", () => {
 		// T (Private) writes to S twice: S may answer twice, oldest first.
 		await send(t, thing, s, "1");
 		await send(t, thing, s, "2");
-		assert.deepEqual(await send(s, thing, t, "a"), { as: "reply" });
+		assert.deepEqual(await send(s, thing, t, "a"), { as: "reply", delivery: "started" });
 		assert.deepEqual(await send(s, thing, t, "a"), { as: "reply" }, "the same request: nothing spent again");
 		assert.equal(await owes(t, s), true, "the second grant stays");
-		assert.deepEqual(await send(s, thing, t, "b"), { as: "reply" });
+		assert.deepEqual(await send(s, thing, t, "b"), { as: "reply", delivery: "started" });
 		assert.equal(await owes(t, s), false);
 		assert.equal(await owes(s, t), false, "a reply grants nothing back");
 		await assert.rejects(send(s, thing, t, "c"), /takes only replies/);
+	});
+
+	it("a reply reports its delivery the same way", async () => {
+		const { thing, sessions } = await network("ReplyDelivery", "S", "privateT");
+		const [s, t] = sessions as [SessionId, SessionId];
+		// T writes to S three times: S may answer three times.
+		await send(t, thing, s, "1");
+		await send(t, thing, s, "2");
+		await send(t, thing, s, "3");
+		control.state = "idle";
+		assert.deepEqual(await send(s, thing, t, "a"), { as: "reply", delivery: "started" });
+		control.state = "working";
+		assert.deepEqual(await send(s, thing, t, "b", true), { as: "reply", delivery: "steered" });
+		assert.deepEqual(await send(s, thing, t, "c"), { as: "reply", delivery: "queued" });
 	});
 
 	it("gets its grant back when the session refused it, and leaves it spent when its answer was lost", async () => {
@@ -147,9 +188,21 @@ describe("a reply", () => {
 			control.during = undefined;
 			again.resolve(await send(s, thing, t, "a").catch((error: Error) => error.message));
 		};
-		assert.deepEqual(await send(s, thing, t, "a"), { as: "reply" });
+		assert.deepEqual(await send(s, thing, t, "a"), { as: "reply", delivery: "started" });
 		assert.match(String(await again.promise), /under way or its outcome is unknown/);
 		assert.deepEqual(await send(s, thing, t, "a"), { as: "reply" }, "placed: now it answers what it was");
+	});
+});
+
+describe("an answer", () => {
+	it("answer asks the session how many of the caller's inputs still wait", async () => {
+		const { thing, sessions } = await network("Waiting", "S", "T");
+		const [s, t] = sessions as [SessionId, SessionId];
+		control.state = "working";
+		control.waiting = 3;
+		const got = await w.asAgents(s, thing, (ref, ctx) => ref.answer!({ session: t, entries: 5 }, ctx));
+		assert.deepEqual(got, { state: "working", answers: [], waiting: 3 });
+		assert.deepEqual(control.asks, [{ session: t, args: { entries: 5, from: s } }]);
 	});
 });
 
@@ -165,7 +218,7 @@ describe("a session removed while a send is under way", () => {
 				(removed) => removed.includes(t),
 			);
 		};
-		assert.deepEqual(await send(s, thing, t, "1"), { as: "message" });
+		assert.deepEqual(await send(s, thing, t, "1"), { as: "message", delivery: "started" });
 		assert.equal(await owes(s, t), false, "no grant of a removed session");
 		const record = await w.s.n.host.root(
 			async (ctx) => (await ctx.get(A2AStore, {})).sent({ request: `a2a:${s}:1` }, ctx),
